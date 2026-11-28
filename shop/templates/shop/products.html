@@ -1,0 +1,85 @@
+{% extends "shop/base.html" %}
+{% block title %}Bidhaa & Stock{% endblock %}
+{% block content %}
+<h2>Bidhaa &amp; Stock</h2>
+{% if error %}<div class="alert-err">{{ error }}</div>{% endif %}
+{% if success %}<div class="alert-ok">{{ success }}</div>{% endif %}
+
+{% if is_owner %}
+<div class="grid-2">
+  <div class="card">
+    <h3 style="margin-top:0;">Ongeza Bidhaa Mpya</h3>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="add_product" />
+      <label>Jina la Bidhaa</label>
+      <input type="text" name="name" required />
+      <label>Bei ya Jumla</label>
+      <input type="number" step="0.01" name="wholesale_price" required />
+      <label>Bei ya Rejareja</label>
+      <input type="number" step="0.01" name="retail_price" required />
+      <label>Stock ya Kuanzia</label>
+      <input type="number" step="0.01" name="stock_qty" value="0" required />
+      <label>Kiwango cha Tahadhari (Low Stock Alert)</label>
+      <input type="number" step="0.01" name="min_stock" value="5" required />
+      <button type="submit" class="submit-btn">Hifadhi Bidhaa</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0;">Ongeza Stock (Restock)</h3>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="restock" />
+      <label>Chagua Bidhaa</label>
+      <select name="product_id" required>
+        {% for p in products %}
+          <option value="{{ p.id }}">{{ p.name }} (Sasa: {{ p.stock_qty }})</option>
+        {% endfor %}
+      </select>
+      <label>Idadi Unayoongeza</label>
+      <input type="number" step="0.01" name="add_qty" required />
+      <button type="submit" class="submit-btn">Ongeza Stock</button>
+    </form>
+  </div>
+</div>
+{% else %}
+<div class="card" style="color:#64748b;">
+  Unatazama bidhaa na stock kwa hali ya kusoma tu (<strong>Read-only</strong>). Kuongeza bidhaa au stock hufanywa na mmiliki.
+</div>
+{% endif %}
+
+<div class="card">
+  <h3 style="margin-top:0;">Orodha ya Bidhaa</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Bidhaa</th>
+          <th>Bei ya Jumla</th>
+          <th>Bei ya Rejareja</th>
+          <th>Stock</th>
+          <th>Hali</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in products %}
+        <tr>
+          <td>{{ p.name }}</td>
+          <td>{{ p.wholesale_price }}</td>
+          <td>{{ p.retail_price }}</td>
+          <td>{{ p.stock_qty }}</td>
+          <td>
+            {% if p.is_low_stock %}
+              <span class="badge-low">Karibu Kuisha</span>
+            {% else %}
+              <span class="badge-ok">Safi</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

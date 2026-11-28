@@ -1,0 +1,99 @@
+{% extends "shop/base.html" %}
+{% block title %}Return Inwards{% endblock %}
+{% block content %}
+<div class="grid-2">
+  <div class="card">
+    <h2 style="margin-top:0;">Rekodi Return Inward</h2>
+    {% if error %}<div class="alert-err">{{ error }}</div>{% endif %}
+    <form method="post">
+      {% csrf_token %}
+      <label>Bidhaa Iliyorudishwa</label>
+      <select name="product_id" id="returnProductSelect" required>
+        {% for p in products %}
+          <option value="{{ p.id }}">{{ p.name }}</option>
+        {% endfor %}
+      </select>
+
+      <label>Mteja Aliyenunua Bidhaa Hii (Lazima)</label>
+      <select name="customer_id" id="returnCustomerSelect" required>
+        <option value="">-- Chagua Mteja --</option>
+      </select>
+
+      <label>Idadi Iliyorudishwa</label>
+      <input type="number" step="0.01" name="quantity" required />
+
+      <label>Thamani ya Marejesho / Punguzo la Deni</label>
+      <input type="number" step="0.01" name="refund_or_credit_amount" value="0" required />
+
+      <label>Sababu</label>
+      <input type="text" name="reason" placeholder="Mfano: imeharibika au haikufaa" />
+
+      <label style="display:flex;align-items:center;gap:8px;margin-top:12px;">
+        <input type="checkbox" name="restock" checked />
+        Rudisha kwenye stock ya kuuzwa tena
+      </label>
+
+      <button type="submit" class="submit-btn">Hifadhi Return Inward</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0;">Return Inwards za Hivi Karibuni</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Bidhaa</th><th>Mteja</th><th>Idadi</th><th>Kiasi</th><th>Aliyerekodi</th></tr>
+        </thead>
+        <tbody>
+          {% for r in returns %}
+          <tr>
+            <td>{{ r.product.name }}</td>
+            <td>{{ r.customer.name|default:"-" }}</td>
+            <td>{{ r.quantity }}</td>
+            <td>{{ r.refund_or_credit_amount }}</td>
+            <td>{{ r.recorded_by.username|default:"-" }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="5" style="color:#64748b;">Hakuna return inwards bado.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+  const customersByProduct = {{ customers_by_product_json|safe }};
+  const productSelect = document.getElementById("returnProductSelect");
+  const customerSelect = document.getElementById("returnCustomerSelect");
+
+  function populateCustomersForProduct() {
+    const pid = productSelect.value;
+    const list = customersByProduct[pid] || [];
+    customerSelect.innerHTML = "";
+
+    if (list.length === 0) {
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.textContent = "-- Hakuna mteja aliyenunua bidhaa hii --";
+      customerSelect.appendChild(opt);
+      return;
+    }
+
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "-- Chagua Mteja --";
+    customerSelect.appendChild(placeholder);
+
+    list.forEach((c) => {
+      const opt = document.createElement("option");
+      opt.value = c.id;
+      opt.textContent = `${c.name} (Deni: ${c.balance_due})`;
+      customerSelect.appendChild(opt);
+    });
+  }
+
+  productSelect.addEventListener("change", populateCustomersForProduct);
+  populateCustomersForProduct();
+</script>
+{% endblock %}

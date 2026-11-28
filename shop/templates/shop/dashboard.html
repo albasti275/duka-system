@@ -1,0 +1,147 @@
+{% extends "shop/base.html" %}
+{% block title %}Dashboard - Mfumo wa Duka{% endblock %}
+{% block content %}
+<h2>Muhtasari wa Duka</h2>
+
+<div class="grid-4">
+  <div class="card">
+    <div class="stat-label">Jumla ya Pesa Iliyoingia</div>
+    <div class="stat-value">{{ total_money_in }}</div>
+    <div style="font-size:12px;color:#64748b;margin-top:8px;line-height:1.5;">
+      <div>Jumla: <strong>{{ wholesale_paid }}</strong></div>
+      <div>Rejareja: <strong>{{ retail_paid }}</strong></div>
+      <div>Malipo ya madeni: <strong>{{ total_debt_payments }}</strong></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="stat-label">Jumla ya Matumizi</div>
+    <div class="stat-value">{{ total_expenses }}</div>
+    <div style="font-size:12px;color:#64748b;margin-top:8px;">
+      Baada ya matumizi: <strong>{{ net_after_expenses }}</strong>
+    </div>
+  </div>
+  <div class="card">
+    <div class="stat-label">Pesa Nje kwa Wateja (Madeni)</div>
+    <div class="stat-value">{{ total_money_out_credit }}</div>
+  </div>
+  <div class="card">
+    <div class="stat-label">Return Inwards</div>
+    <div class="stat-value">{{ total_return_inwards }}</div>
+  </div>
+</div>
+
+{% if is_owner %}
+<div class="card" style="margin-top:16px;border-left:4px solid #1d4ed8;">
+  <h3 style="margin-top:0;">Mahesabu ya Mmiliki (Owner Summary)</h3>
+  <div class="grid-4" style="margin-bottom:0;">
+    <div>
+      <div class="stat-label">Jumla ya Mauzo</div>
+      <div class="stat-value">{{ total_sales_value }}</div>
+      <div style="font-size:12px;color:#64748b;margin-top:6px;line-height:1.5;">
+        <div>Jumla: <strong>{{ wholesale_sales_value }}</strong></div>
+        <div>Rejareja: <strong>{{ retail_sales_value }}</strong></div>
+      </div>
+    </div>
+    <div>
+      <div class="stat-label">Jumla ya Matumizi</div>
+      <div class="stat-value">{{ total_expenses }}</div>
+    </div>
+    <div>
+      <div class="stat-label">Jumla ya Return Inwards</div>
+      <div class="stat-value">{{ total_return_inwards }}</div>
+    </div>
+    <div>
+      <div class="stat-label">Jumla ya Faida (Kiotomatiki)</div>
+      <div class="stat-value" style="color:#15803d;">{{ total_profit }}</div>
+    </div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:16px;">
+  <h3 style="margin-top:0;">Trend ya Bidhaa Zinazotoka Sana (Fast-Moving Products)</h3>
+  {% if product_trends %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Bidhaa</th>
+            <th>Idadi Iliyouzwa</th>
+            <th>Thamani ya Mauzo</th>
+            <th>Muonekano wa Trend</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for t in product_trends %}
+          <tr>
+            <td>{{ forloop.counter }}</td>
+            <td><strong>{{ t.name }}</strong></td>
+            <td>{{ t.total_qty }}</td>
+            <td>{{ t.total_revenue }}</td>
+            <td style="min-width:160px;">
+              <div style="background:#e2e8f0;border-radius:999px;height:10px;overflow:hidden;">
+                <div style="width:{{ t.trend_pct }}%;background:#1d4ed8;height:100%;"></div>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p style="color:#64748b;">Bado hakuna data ya kutosha kuonyesha trend ya bidhaa.</p>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="grid-2" style="margin-top:16px;">
+  <div class="card">
+    <h3 style="margin-top:0;">Tahadhari ya Stock (Low Stock Alerts)</h3>
+    {% if low_stock_products %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Bidhaa</th><th>Stock</th><th>Alert</th></tr>
+          </thead>
+          <tbody>
+            {% for p in low_stock_products %}
+            <tr>
+              <td>{{ p.name }}</td>
+              <td><span class="badge-low">{{ p.stock_qty }}</span></td>
+              <td>{{ p.min_stock }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p style="color:#64748b;">Hakuna bidhaa iliyofika kiwango cha tahadhari sasa hivi.</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0;">Mauzo ya Hivi Karibuni</h3>
+    {% if recent_sales %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Bidhaa</th><th>Idadi</th><th>Jumla</th><th>Aliyerekodi</th></tr>
+          </thead>
+          <tbody>
+            {% for s in recent_sales %}
+            <tr>
+              <td>{{ s.product.name }} ({{ s.get_sale_type_display }})</td>
+              <td>{{ s.quantity }}</td>
+              <td>{{ s.total_amount }}</td>
+              <td>{{ s.recorded_by.username|default:"-" }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p style="color:#64748b;">Bado hakuna mauzo yaliyorekodiwa.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

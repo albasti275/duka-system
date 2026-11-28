@@ -1,0 +1,108 @@
+{% extends "shop/base.html" %}
+{% block title %}Rekodi Mauzo{% endblock %}
+{% block content %}
+<div class="card" style="max-width:600px;">
+  <h2 style="margin-top:0;">Rekodi Mauzo</h2>
+  {% if error %}<div class="alert-err">{{ error }}</div>{% endif %}
+
+  <form method="post" id="saleForm">
+    {% csrf_token %}
+    <label>Bidhaa</label>
+    <select name="product_id" id="productSelect" required>
+      {% for p in products %}
+        <option
+          value="{{ p.id }}"
+          data-wholesale="{{ p.wholesale_price }}"
+          data-retail="{{ p.retail_price }}"
+        >
+          {{ p.name }} — Stock: {{ p.stock_qty }} | Jumla: {{ p.wholesale_price }} | Rejareja: {{ p.retail_price }}
+        </option>
+      {% endfor %}
+    </select>
+
+    <label>Aina ya Mauzo</label>
+    <select name="sale_type" id="saleType">
+      <option value="retail">Rejareja</option>
+      <option value="wholesale">Jumla</option>
+    </select>
+
+    <label>Idadi</label>
+    <input type="number" step="0.01" name="quantity" id="quantityInput" required />
+
+    <label>Jumla ya Mauzo</label>
+    <input type="text" id="totalPreview" value="0.00" readonly style="background:#f8fafc;font-weight:700;" />
+
+    <label>Njia ya Malipo</label>
+    <select name="payment_method" id="paymentMethod">
+      <option value="cash">Cash</option>
+      <option value="mobile_money">Mobile Money</option>
+      <option value="credit">Mkopo</option>
+    </select>
+
+    <div id="paidWrapper">
+      <label>Kiasi Kilicholipwa</label>
+      <input type="number" step="0.01" name="amount_paid" id="amountPaidInput" value="0.00" required />
+    </div>
+
+    <div id="customerBox" style="display:none;margin-top:12px;padding:12px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;">
+      <label style="margin-top:0;">Jina la Mteja (Mkopo)</label>
+      <input
+        type="text"
+        name="customer_name"
+        id="customerNameInput"
+        list="existingCustomers"
+        placeholder="Andika jina la mteja..."
+      />
+      <datalist id="existingCustomers">
+        {% for c in customers %}
+          <option value="{{ c.name }}"></option>
+        {% endfor %}
+      </datalist>
+
+      <label>Namba ya Simu ya Mteja (Hiari)</label>
+      <input type="text" name="customer_phone" placeholder="Mfano: 0712345678" />
+    </div>
+
+    <button type="submit" class="submit-btn">Hifadhi Mauzo</button>
+  </form>
+</div>
+
+<script>
+  const productSelect = document.getElementById("productSelect");
+  const saleType = document.getElementById("saleType");
+  const quantityInput = document.getElementById("quantityInput");
+  const totalPreview = document.getElementById("totalPreview");
+  const paymentMethod = document.getElementById("paymentMethod");
+  const amountPaidInput = document.getElementById("amountPaidInput");
+  const paidWrapper = document.getElementById("paidWrapper");
+  const customerBox = document.getElementById("customerBox");
+  const customerNameInput = document.getElementById("customerNameInput");
+
+  function syncPaymentFields() {
+    const opt = productSelect.options[productSelect.selectedIndex];
+    const price = parseFloat(
+      saleType.value === "wholesale" ? opt.dataset.wholesale : opt.dataset.retail
+    ) || 0;
+    const qty = parseFloat(quantityInput.value) || 0;
+    const total = price * qty;
+    totalPreview.value = total.toFixed(2);
+
+    if (paymentMethod.value === "credit") {
+      paidWrapper.style.display = "none";
+      amountPaidInput.value = "0.00";
+      customerBox.style.display = "block";
+      customerNameInput.required = true;
+    } else {
+      paidWrapper.style.display = "block";
+      amountPaidInput.value = total.toFixed(2);
+      customerBox.style.display = "none";
+      customerNameInput.required = false;
+    }
+  }
+
+  productSelect.addEventListener("change", syncPaymentFields);
+  saleType.addEventListener("change", syncPaymentFields);
+  quantityInput.addEventListener("input", syncPaymentFields);
+  paymentMethod.addEventListener("change", syncPaymentFields);
+</script>
+{% endblock %}

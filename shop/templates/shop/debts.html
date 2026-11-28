@@ -1,0 +1,88 @@
+{% extends "shop/base.html" %}
+{% block title %}Wateja na Madeni{% endblock %}
+{% block content %}
+<h2>Wateja na Madeni</h2>
+{% if error %}<div class="alert-err">{{ error }}</div>{% endif %}
+{% if success %}<div class="alert-ok">{{ success }}</div>{% endif %}
+
+<div class="grid-2">
+  <div class="card">
+    <h3 style="margin-top:0;">Ongeza Mteja</h3>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="add_customer" />
+      <label>Jina la Mteja</label>
+      <input type="text" name="name" required />
+      <label>Namba ya Simu</label>
+      <input type="text" name="phone" />
+      <button type="submit" class="submit-btn">Hifadhi Mteja</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0;">Rekodi Malipo ya Deni</h3>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="record_payment" />
+      <label>Mteja Anayelipa</label>
+      <select name="customer_id" required>
+        {% for c in customers %}
+          <option value="{{ c.id }}">{{ c.name }} — Deni: {{ c.balance_due }}</option>
+        {% endfor %}
+      </select>
+      <label>Kiasi Alicholipa</label>
+      <input type="number" step="0.01" name="amount" required />
+      <label>Njia ya Malipo</label>
+      <select name="payment_method">
+        <option value="cash">Cash</option>
+        <option value="mobile_money">Mobile Money</option>
+      </select>
+      <label>Tarehe Aliyolipa</label>
+      <input type="date" name="paid_date" value="{{ today }}" required />
+      <button type="submit" class="submit-btn">Rekodi Malipo</button>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <h3 style="margin-top:0;">Salio la Madeni, Bidhaa Alizodaiwa na Historia ya Malipo</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Mteja</th>
+          <th>Simu</th>
+          <th>Anadaiwa Sasa</th>
+          <th>Alichokopa (Bidhaa &amp; Kiasi)</th>
+          <th>Malipo Aliyofanya (Kiasi &amp; Tarehe)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in customers %}
+        <tr>
+          <td><strong>{{ c.name }}</strong></td>
+          <td>{{ c.phone|default:"-" }}</td>
+          <td><strong>{{ c.balance_due }}</strong></td>
+          <td>
+            {% for s in c.sale_set.all %}
+              {% if s.credit_amount > 0 %}
+                <div>• {{ s.product.name }} ({{ s.quantity }}) — Deni: {{ s.credit_amount }}</div>
+              {% endif %}
+            {% empty %}
+              <span style="color:#64748b;">-</span>
+            {% endfor %}
+          </td>
+          <td>
+            {% for pay in c.payments.all %}
+              <div>{{ pay.amount }} ({{ pay.paid_date }} - {{ pay.get_payment_method_display }})</div>
+            {% empty %}
+              <span style="color:#64748b;">Hakuna malipo bado</span>
+            {% endfor %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
