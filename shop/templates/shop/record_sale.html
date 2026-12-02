@@ -10,12 +10,8 @@
     <label>Bidhaa</label>
     <select name="product_id" id="productSelect" required>
       {% for p in products %}
-        <option
-          value="{{ p.id }}"
-          data-wholesale="{{ p.wholesale_price }}"
-          data-retail="{{ p.retail_price }}"
-        >
-          {{ p.name }} — Stock: {{ p.stock_qty }} | Jumla: {{ p.wholesale_price }} | Rejareja: {{ p.retail_price }}
+        <option value="{{ p.id }}">
+          {{ p.name }} — Stock: {{ p.stock_qty }} | Kununulia: {{ p.buying_price }}
         </option>
       {% endfor %}
     </select>
@@ -28,6 +24,9 @@
 
     <label>Idadi</label>
     <input type="number" step="0.01" name="quantity" id="quantityInput" required />
+
+    <label>Bei ya Kuuzia (Unit)</label>
+    <input type="number" step="0.01" name="unit_price" id="unitPriceInput" required />
 
     <label>Jumla ya Mauzo</label>
     <input type="text" id="totalPreview" value="0.00" readonly style="background:#f8fafc;font-weight:700;" />
@@ -68,9 +67,9 @@
 </div>
 
 <script>
-  const productSelect = document.getElementById("productSelect");
   const saleType = document.getElementById("saleType");
   const quantityInput = document.getElementById("quantityInput");
+  const unitPriceInput = document.getElementById("unitPriceInput");
   const totalPreview = document.getElementById("totalPreview");
   const paymentMethod = document.getElementById("paymentMethod");
   const amountPaidInput = document.getElementById("amountPaidInput");
@@ -79,10 +78,7 @@
   const customerNameInput = document.getElementById("customerNameInput");
 
   function syncPaymentFields() {
-    const opt = productSelect.options[productSelect.selectedIndex];
-    const price = parseFloat(
-      saleType.value === "wholesale" ? opt.dataset.wholesale : opt.dataset.retail
-    ) || 0;
+    const price = parseFloat(unitPriceInput.value) || 0;
     const qty = parseFloat(quantityInput.value) || 0;
     const total = price * qty;
     totalPreview.value = total.toFixed(2);
@@ -100,9 +96,9 @@
     }
   }
 
-  productSelect.addEventListener("change", syncPaymentFields);
   saleType.addEventListener("change", syncPaymentFields);
   quantityInput.addEventListener("input", syncPaymentFields);
+  unitPriceInput.addEventListener("input", syncPaymentFields);
   paymentMethod.addEventListener("change", syncPaymentFields);
 </script>
 {% endblock %}

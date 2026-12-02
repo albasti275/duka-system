@@ -310,6 +310,7 @@ def record_sale_view(request):
             product = get_object_or_404(Product, id=request.POST.get("product_id"))
             sale_type = request.POST.get("sale_type", "retail")
             quantity = Decimal(request.POST.get("quantity", "0"))
+            unit_price = Decimal(request.POST.get("unit_price", "0"))
             amount_paid = Decimal(request.POST.get("amount_paid", "0"))
             payment_method = request.POST.get("payment_method", "cash")
             customer_name = request.POST.get("customer_name", "").strip()
@@ -318,11 +319,6 @@ def record_sale_view(request):
             if payment_method == "credit":
                 amount_paid = Decimal("0.00")
 
-            unit_price = (
-                product.wholesale_price
-                if sale_type == "wholesale"
-                else product.retail_price
-            )
             total_amount = unit_price * quantity
             unpaid = (
                 (total_amount - amount_paid)
@@ -347,7 +343,9 @@ def record_sale_view(request):
                         customer.save(update_fields=["phone"])
 
             if not error:
-                if quantity <= 0 or quantity > product.stock_qty:
+                if unit_price <= 0:
+                    error = "Weka bei ya kuuzia iliyo kubwa kuliko sifuri."
+                elif quantity <= 0 or quantity > product.stock_qty:
                     error = "Idadi si sahihi au stock haitoshi."
                 elif amount_paid < 0 or amount_paid > total_amount:
                     error = "Kiasi kilicholipwa hakiko sahihi."
