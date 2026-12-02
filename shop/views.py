@@ -1,11 +1,21 @@
 from decimal import Decimal, InvalidOperation
+import json
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.db.models import F, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
-from .models import Customer, DebtPayment, Expense, Product, ReturnInward, Sale
+from .models import (
+    Customer,
+    DebtPayment,
+    Expense,
+    Product,
+    ReturnInward,
+    Sale,
+    StockPurchase,
+    SupplierDebtPayment,
+)
 
 
 def is_owner(user):
@@ -62,6 +72,10 @@ def dashboard_view(request):
     total_money_out_credit = (
         Customer.objects.aggregate(total=Sum("balance_due"))["total"] or Decimal("0.00")
     )
+    total_supplier_debt = (
+        StockPurchase.objects.aggregate(total=Sum("amount_due"))["total"]
+        or Decimal("0.00")
+    )
 
     total_return_inwards = (
         ReturnInward.objects.aggregate(total=Sum("refund_or_credit_amount"))["total"]
@@ -97,12 +111,11 @@ def dashboard_view(request):
         )
         total_sales_value = wholesale_sales_value + retail_sales_value
 
-        # Kokotoa faida ya mauzo ukitoa return inwards na matumizi
         sales_items = Sale.objects.select_related("product").all()
         gross_margin = Decimal("0.00")
         for s in sales_items:
-            unit_cost = getattr(s.product, "cost_price", None)
-            if unit_cost is None:
+            unit_cost = s.product.buying_price
+            if unit_cost <= Decimal("0.00"):
                 unit_cost = (
                     s.product.wholesale_price
                     if s.sale_type == "retail"
@@ -115,7 +128,6 @@ def dashboard_view(request):
 
         total_profit = gross_margin - total_return_inwards - total_expenses
 
-        # Trend ya bidhaa zinazotoka sana (kwa idadi iliyouzwa)
         raw_trends = list(
             Sale.objects.values("product__id", "product__name")
             .annotate(
@@ -148,6 +160,7 @@ def dashboard_view(request):
         "total_expenses": total_expenses,
         "net_after_expenses": net_after_expenses,
         "total_money_out_credit": total_money_out_credit,
+        "total_supplier_debt": total_supplier_debt,
         "total_return_inwards": total_return_inwards,
         "low_stock_products": low_stock_products,
         "low_stock_count": low_stock_products.count(),
@@ -178,31 +191,96 @@ def products_view(request):
             try:
                 if action == "add_product":
                     name = request.POST.get("name", "").strip()
+                    buying_price = Decimal(request.POST.get("buying_price", "0"))
                     wholesale_price = Decimal(request.POST.get("wholesale_price", "0"))
                     retail_price = Decimal(request.POST.get("retail_price", "0"))
                     stock_qty = Decimal(request.POST.get("stock_qty", "0"))
                     min_stock = Decimal(request.POST.get("min_stock", "5"))
+                    supplier_name = request.POST.get("supplier_name", "").strip()
+                    payment_method = request.POST.get("payment_method", "cash")
+                    amount_paid_raw = request.POST.get("amount_paid", "").strip()
 
-                    if not name or wholesale_price < 0 or retail_price < 0 or stock_qty < 0:
+                    if (
+                        not name
+                        or buying_price < 0
+                        or wholesale_price < 0
+                        or retail_price < 0
+                        or stock_qty < 0
+                        or min_stock < 0
+                    ):
                         error = "Tafadhali jaza taarifa za bidhaa kwa usahihi."
+                    elif payment_method == "credit" and not supplier_name:
+                        error = "Weka jina la supplier kwa manunuzi ya mkopo."
                     else:
-                        Product.objects.create(
+                        product = Product.objects.create(
                             name=name,
+                            buying_price=buying_price,
                             wholesale_price=wholesale_price,
                             retail_price=retail_price,
                             stock_qty=stock_qty,
                             min_stock=min_stock,
                         )
+                        if stock_qty > 0:
+                            total_cost = stock_qty * buying_price
+                            if payment_method in ("cash", "mobile_money"):
+                                paid_val = total_cost
+                            else:
+                                paid_val = (
+                                    Decimal(amount_paid_raw)
+                                    if amount_paid_raw
+                                    else Decimal("0.00")
+                                )
+                            StockPurchase.objects.create(
+                                product=product,
+                                supplier_name=supplier_name or "Supplier Mkuu",
+                                quantity=stock_qty,
+                                buying_price=buying_price,
+                                payment_method=payment_method,
+                                amount_paid=paid_val,
+                                recorded_by=request.user,
+                            )
                         success = f"Bidhaa '{name}' imeongezwa."
 
                 elif action == "restock":
                     product = get_object_or_404(Product, id=request.POST.get("product_id"))
                     add_qty = Decimal(request.POST.get("add_qty", "0"))
-                    if add_qty <= 0:
-                        error = "Idadi ya kuongeza stock lazima iwe kubwa kuliko sifuri."
+                    buying_price_raw = request.POST.get("buying_price", "").strip()
+                    buying_price = (
+                        Decimal(buying_price_raw)
+                        if buying_price_raw
+                        else product.buying_price
+                    )
+                    supplier_name = request.POST.get("supplier_name", "").strip()
+                    payment_method = request.POST.get("payment_method", "cash")
+                    amount_paid_raw = request.POST.get("amount_paid", "").strip()
+
+                    if add_qty <= 0 or buying_price < 0:
+                        error = "Idadi ya kuongeza stock na bei ya kununulia lazima ziwe sahihi."
+                    elif payment_method == "credit" and not supplier_name:
+                        error = "Weka jina la supplier kwa manunuzi ya mkopo."
                     else:
+                        total_cost = add_qty * buying_price
+                        if payment_method in ("cash", "mobile_money"):
+                            paid_val = total_cost
+                        else:
+                            paid_val = (
+                                Decimal(amount_paid_raw)
+                                if amount_paid_raw
+                                else Decimal("0.00")
+                            )
+
+                        StockPurchase.objects.create(
+                            product=product,
+                            supplier_name=supplier_name or "Supplier Mkuu",
+                            quantity=add_qty,
+                            buying_price=buying_price,
+                            payment_method=payment_method,
+                            amount_paid=paid_val,
+                            recorded_by=request.user,
+                        )
                         Product.objects.filter(pk=product.pk).update(
-                            stock_qty=F("stock_qty") + add_qty
+                            stock_qty=F("stock_qty") + add_qty,
+                            buying_price=buying_price,
                         )
                         success = f"Stock ya '{product.name}' imeongezwa kwa {add_qty}."
             except (InvalidOperation, ValueError):
@@ -246,7 +324,11 @@ def record_sale_view(request):
                 else product.retail_price
             )
             total_amount = unit_price * quantity
-            unpaid = (total_amount - amount_paid) if payment_method == "credit" else Decimal("0.00")
+            unpaid = (
+                (total_amount - amount_paid)
+                if payment_method == "credit"
+                else Decimal("0.00")
+            )
 
             customer = None
             if unpaid > 0 or payment_method == "credit":
@@ -305,6 +387,16 @@ def record_sale_view(request):
 @transaction.atomic
 def customer_debts_view(request):
     customers = Customer.objects.prefetch_related("payments").order_by("name")
+    supplier_purchases = (
+        StockPurchase.objects.select_related("product", "recorded_by")
+        .prefetch_related("debt_payments")
+        .order_by("-created_at")
+    )
+    supplier_debts = supplier_purchases.filter(amount_due__gt=Decimal("0.00"))
+    total_supplier_debt = (
+        supplier_debts.aggregate(total=Sum("amount_due"))["total"]
+        or Decimal("0.00")
+    )
     error = None
     success = None
 
@@ -342,6 +434,38 @@ def customer_debts_view(request):
                     customer.balance_due = new_balance
                     customer.save(update_fields=["balance_due"])
                     success = f"Malipo ya {amount} kwa {customer.name} yamerekodiwa."
+
+            elif action == "pay_supplier_debt":
+                purchase = get_object_or_404(
+                    StockPurchase, id=request.POST.get("purchase_id")
+                )
+                amount = Decimal(request.POST.get("amount", "0"))
+                payment_method = request.POST.get("payment_method", "cash")
+                paid_date = request.POST.get("paid_date") or timezone.localdate()
+                note = request.POST.get("note", "").strip()
+
+                if amount <= 0:
+                    error = "Kiasi cha kulipa deni la supplier lazima kiwe kikubwa kuliko sifuri."
+                elif purchase.amount_due <= Decimal("0.00"):
+                    error = "Manunuzi haya hayana deni lililobaki."
+                else:
+                    actual_paid = min(amount, purchase.amount_due)
+                    SupplierDebtPayment.objects.create(
+                        purchase=purchase,
+                        amount=actual_paid,
+                        payment_method=payment_method,
+                        paid_date=paid_date,
+                        note=note,
+                        recorded_by=request.user,
+                    )
+                    purchase.amount_paid = purchase.amount_paid + actual_paid
+                    purchase.amount_due = max(
+                        Decimal("0.00"), purchase.amount_due - actual_paid
+                    )
+                    purchase.save(update_fields=["amount_paid", "amount_due"])
+                    success = (
+                        f"Malipo ya {actual_paid} kwa supplier '{purchase.supplier_name}' yamerekodiwa."
+                    )
         except (InvalidOperation, ValueError):
             error = "Weka kiasi sahihi."
 
@@ -350,14 +474,14 @@ def customer_debts_view(request):
         "shop/debts.html",
         {
             "customers": customers,
+            "supplier_purchases": supplier_purchases,
+            "supplier_debts": supplier_debts,
+            "total_supplier_debt": total_supplier_debt,
             "error": error,
             "success": success,
             "today": timezone.localdate().isoformat(),
         },
     )
-
-
-import json
 
 
 @login_required
@@ -369,7 +493,6 @@ def record_return_inward_view(request):
     ).order_by("-created_at")[:15]
     error = None
 
-    # Panga wateja waliowahi kununua kila bidhaa
     sales_with_customers = (
         Sale.objects.filter(customer__isnull=False)
         .select_related("customer")
@@ -402,9 +525,11 @@ def record_return_inward_view(request):
             restock = request.POST.get("restock") == "on"
             reason = request.POST.get("reason", "").strip()
 
-            bought_product = Sale.objects.filter(
-                product=product, customer=customer
-            ).exists() if customer else False
+            bought_product = (
+                Sale.objects.filter(product=product, customer=customer).exists()
+                if customer
+                else False
+            )
 
             if not customer:
                 error = "Chagua mteja aliyenunua bidhaa hii (kuchagua mteja ni lazima)."
@@ -447,6 +572,7 @@ def record_return_inward_view(request):
             "error": error,
         },
     )
+
 
 @login_required
 @transaction.atomic

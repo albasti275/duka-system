@@ -20,7 +20,7 @@
   </div>
 
   <div class="card">
-    <h3 style="margin-top:0;">Rekodi Malipo ya Deni</h3>
+    <h3 style="margin-top:0;">Rekodi Malipo ya Deni (Mteja)</h3>
     <form method="post">
       {% csrf_token %}
       <input type="hidden" name="action" value="record_payment" />
@@ -45,7 +45,7 @@
 </div>
 
 <div class="card">
-  <h3 style="margin-top:0;">Salio la Madeni, Bidhaa Alizodaiwa na Historia ya Malipo</h3>
+  <h3 style="margin-top:0;">Salio la Madeni ya Wateja, Bidhaa Alizodaiwa na Historia ya Malipo</h3>
   <div class="table-wrap">
     <table>
       <thead>
@@ -79,6 +79,78 @@
               <span style="color:#64748b;">Hakuna malipo bado</span>
             {% endfor %}
           </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <h3 style="margin-top:0;">Lipa Deni la Supplier (Jumla ya Deni la Suppliers: {{ total_supplier_debt }})</h3>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="pay_supplier_debt" />
+    <label>Chagua Deni la Supplier</label>
+    <select name="purchase_id" required>
+      {% for sp in supplier_debts %}
+        <option value="{{ sp.id }}">
+          {{ sp.supplier_name }} — {{ sp.product.name }} ({{ sp.quantity }}) | Deni: {{ sp.amount_due }}
+        </option>
+      {% empty %}
+        <option value="" disabled selected>Hakuna deni la supplier linalodaiwa sasa</option>
+      {% endfor %}
+    </select>
+    <label>Kiasi Unacholipa</label>
+    <input type="number" step="0.01" name="amount" required />
+    <label>Njia ya Malipo</label>
+    <select name="payment_method">
+      <option value="cash">Cash</option>
+      <option value="mobile_money">Mobile Money</option>
+    </select>
+    <label>Tarehe ya Malipo</label>
+    <input type="date" name="paid_date" value="{{ today }}" required />
+    <label>Maelezo (Hiari)</label>
+    <input type="text" name="note" placeholder="Mfano: Awamu ya kwanza" />
+    <button type="submit" class="submit-btn">Lipa Deni la Supplier</button>
+  </form>
+</div>
+
+<div class="card">
+  <h3 style="margin-top:0;">Manunuzi ya Bidhaa, Madeni ya Suppliers na Historia ya Malipo</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Supplier</th>
+          <th>Bidhaa &amp; Idadi</th>
+          <th>Njia</th>
+          <th>Jumla Gharama</th>
+          <th>Kilicholipwa</th>
+          <th>Deni Lililobaki</th>
+          <th>Historia ya Malipo</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for sp in supplier_purchases %}
+        <tr>
+          <td><strong>{{ sp.supplier_name }}</strong></td>
+          <td>{{ sp.product.name }} ({{ sp.quantity }})</td>
+          <td>{{ sp.get_payment_method_display }}</td>
+          <td>{{ sp.total_cost }}</td>
+          <td>{{ sp.amount_paid }}</td>
+          <td><strong>{{ sp.amount_due }}</strong></td>
+          <td>
+            {% for dp in sp.debt_payments.all %}
+              <div>{{ dp.amount }} ({{ dp.paid_date }} - {{ dp.get_payment_method_display }})</div>
+            {% empty %}
+              <span style="color:#64748b;">Hakuna malipo ya ziada</span>
+            {% endfor %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="7" style="color:#64748b;">Hakuna manunuzi yaliyorekodiwa bado.</td>
         </tr>
         {% endfor %}
       </tbody>

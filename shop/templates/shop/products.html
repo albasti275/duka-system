@@ -14,6 +14,8 @@
       <input type="hidden" name="action" value="add_product" />
       <label>Jina la Bidhaa</label>
       <input type="text" name="name" required />
+      <label>Bei ya Kununulia</label>
+      <input type="number" step="0.01" name="buying_price" value="0" required />
       <label>Bei ya Jumla</label>
       <input type="number" step="0.01" name="wholesale_price" required />
       <label>Bei ya Rejareja</label>
@@ -22,6 +24,18 @@
       <input type="number" step="0.01" name="stock_qty" value="0" required />
       <label>Kiwango cha Tahadhari (Low Stock Alert)</label>
       <input type="number" step="0.01" name="min_stock" value="5" required />
+      <label>Jina la Supplier</label>
+      <input type="text" name="supplier_name" placeholder="Mfano: Supplier Mkuu" />
+      <label>Njia ya Kununulia</label>
+      <select name="payment_method" id="add_payment_method" onchange="toggleCreditField('add_payment_method', 'add_credit_box')">
+        <option value="cash">Cash</option>
+        <option value="mobile_money">Mobile Money</option>
+        <option value="credit">Mkopo (Credit)</option>
+      </select>
+      <div id="add_credit_box" style="display:none;">
+        <label>Kiasi Kilicholipwa Sasa (Kama ni Mkopo)</label>
+        <input type="number" step="0.01" name="amount_paid" value="0" />
+      </div>
       <button type="submit" class="submit-btn">Hifadhi Bidhaa</button>
     </form>
   </div>
@@ -34,15 +48,38 @@
       <label>Chagua Bidhaa</label>
       <select name="product_id" required>
         {% for p in products %}
-          <option value="{{ p.id }}">{{ p.name }} (Sasa: {{ p.stock_qty }})</option>
+          <option value="{{ p.id }}">{{ p.name }} (Sasa: {{ p.stock_qty }} | Kununulia: {{ p.buying_price }})</option>
         {% endfor %}
       </select>
       <label>Idadi Unayoongeza</label>
       <input type="number" step="0.01" name="add_qty" required />
+      <label>Bei ya Kununulia (Unit)</label>
+      <input type="number" step="0.01" name="buying_price" placeholder="Acha wazi kutumia bei ya sasa" />
+      <label>Jina la Supplier</label>
+      <input type="text" name="supplier_name" placeholder="Mfano: Supplier Mkuu" />
+      <label>Njia ya Kununulia</label>
+      <select name="payment_method" id="restock_payment_method" onchange="toggleCreditField('restock_payment_method', 'restock_credit_box')">
+        <option value="cash">Cash</option>
+        <option value="mobile_money">Mobile Money</option>
+        <option value="credit">Mkopo (Credit)</option>
+      </select>
+      <div id="restock_credit_box" style="display:none;">
+        <label>Kiasi Kilicholipwa Sasa (Kama ni Mkopo)</label>
+        <input type="number" step="0.01" name="amount_paid" value="0" />
+      </div>
       <button type="submit" class="submit-btn">Ongeza Stock</button>
     </form>
   </div>
 </div>
+
+<script>
+  function toggleCreditField(selectId, boxId) {
+    var sel = document.getElementById(selectId);
+    var box = document.getElementById(boxId);
+    if (!sel || !box) return;
+    box.style.display = sel.value === "credit" ? "block" : "none";
+  }
+</script>
 {% else %}
 <div class="card" style="color:#64748b;">
   Unatazama bidhaa na stock kwa hali ya kusoma tu (<strong>Read-only</strong>). Kuongeza bidhaa au stock hufanywa na mmiliki.
@@ -56,6 +93,7 @@
       <thead>
         <tr>
           <th>Bidhaa</th>
+          <th>Bei ya Kununulia</th>
           <th>Bei ya Jumla</th>
           <th>Bei ya Rejareja</th>
           <th>Stock</th>
@@ -66,6 +104,7 @@
         {% for p in products %}
         <tr>
           <td>{{ p.name }}</td>
+          <td>{{ p.buying_price }}</td>
           <td>{{ p.wholesale_price }}</td>
           <td>{{ p.retail_price }}</td>
           <td>{{ p.stock_qty }}</td>
