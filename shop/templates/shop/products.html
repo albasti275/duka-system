@@ -14,12 +14,8 @@
       <input type="hidden" name="action" value="add_product" />
       <label>Jina la Bidhaa</label>
       <input type="text" name="name" required />
-      <label>Bei ya Kununulia</label>
+      <label>Bei ya Kununulia (Unit)</label>
       <input type="number" step="0.01" name="buying_price" value="0" required />
-      <label>Bei ya Jumla</label>
-      <input type="number" step="0.01" name="wholesale_price" required />
-      <label>Bei ya Rejareja</label>
-      <input type="number" step="0.01" name="retail_price" required />
       <label>Stock ya Kuanzia</label>
       <input type="number" step="0.01" name="stock_qty" value="0" required />
       <label>Kiwango cha Tahadhari (Low Stock Alert)</label>
@@ -93,23 +89,23 @@
       <thead>
         <tr>
           <th>Bidhaa</th>
+          <th>Idadi</th>
           <th>Bei ya Kununulia</th>
-          <th>Bei ya Jumla</th>
-          <th>Bei ya Rejareja</th>
-          <th>Stock</th>
+          <th>Stock Iliyonunuliwa</th>
+          <th>Stock Iliyopo</th>
           <th>Hali</th>
         </tr>
       </thead>
       <tbody>
-        {% for p in products %}
+        {% for row in product_rows %}
         <tr>
-          <td>{{ p.name }}</td>
-          <td>{{ p.buying_price }}</td>
-          <td>{{ p.wholesale_price }}</td>
-          <td>{{ p.retail_price }}</td>
-          <td>{{ p.stock_qty }}</td>
+          <td>{{ row.name }}</td>
+          <td>{{ row.qty }}</td>
+          <td>{{ row.total_buying_price }}</td>
+          <td>{{ row.purchased_stock }}</td>
+          <td>{{ row.current_stock }}</td>
           <td>
-            {% if p.is_low_stock %}
+            {% if row.is_low_stock %}
               <span class="badge-low">Karibu Kuisha</span>
             {% else %}
               <span class="badge-ok">Safi</span>

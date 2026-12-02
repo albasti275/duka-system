@@ -174,11 +174,16 @@ def dashboard_view(request):
     }
     return render(request, "shop/dashboard.html", context)
 
-
 @login_required
 @transaction.atomic
 def products_view(request):
-    products = Product.objects.order_by("name")
+    products = (
+        Product.objects.annotate(
+            total_purchased_qty=Sum("purchases__quantity"),
+            total_purchase_cost=Sum(F("purchases__quantity") * F("purchases__buying_price")),
+        )
+        .order_by("name")
+    )
     owner_access = is_owner(request.user)
     error = None
     success = None
@@ -192,8 +197,6 @@ def products_view(request):
                 if action == "add_product":
                     name = request.POST.get("name", "").strip()
                     buying_price = Decimal(request.POST.get("buying_price", "0"))
-                    wholesale_price = Decimal(request.POST.get("wholesale_price", "0"))
-                    retail_price = Decimal(request.POST.get("retail_price", "0"))
                     stock_qty = Decimal(request.POST.get("stock_qty", "0"))
                     min_stock = Decimal(request.POST.get("min_stock", "5"))
                     supplier_name = request.POST.get("supplier_name", "").strip()
@@ -203,8 +206,6 @@ def products_view(request):
                     if (
                         not name
                         or buying_price < 0
-                        or wholesale_price < 0
-                        or retail_price < 0
                         or stock_qty < 0
                         or min_stock < 0
                     ):
@@ -215,8 +216,8 @@ def products_view(request):
                         product = Product.objects.create(
                             name=name,
                             buying_price=buying_price,
-                            wholesale_price=wholesale_price,
-                            retail_price=retail_price,
+                            wholesale_price=Decimal("0.00"),
+                            retail_price=Decimal("0.00"),
                             stock_qty=stock_qty,
                             min_stock=min_stock,
                         )
@@ -286,17 +287,37 @@ def products_view(request):
             except (InvalidOperation, ValueError):
                 error = "Weka namba sahihi."
 
+    product_rows = []
+    for p in products:
+        purchased_qty = p.total_purchased_qty if p.total_purchased_qty is not None else p.stock_qty
+        total_buying_amount = (
+            p.total_purchase_cost
+            if p.total_purchase_cost is not None
+            else (purchased_qty * p.buying_price)
+        )
+        product_rows.append(
+            {
+                "product": p,
+                "name": p.name,
+                "qty": p.stock_qty,
+                "total_buying_price": total_buying_amount,
+                "purchased_stock": purchased_qty,
+                "current_stock": p.stock_qty,
+                "is_low_stock": p.is_low_stock,
+            }
+        )
+
     return render(
         request,
         "shop/products.html",
         {
             "products": products,
+            "product_rows": product_rows,
             "error": error,
             "success": success,
             "is_owner": owner_access,
         },
     )
-
 
 @login_required
 @transaction.atomic
