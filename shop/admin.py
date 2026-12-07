@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Customer, CustomerOrder, CustomerOrderItem, DebtPayment, Expense, Product, Profile, ReturnInward, Sale, StockPurchase, SupplierDebtPayment,
+from .models import Customer, CustomerOrder, CustomerOrderItem, DebtPayment, Expense, Product, Profile, ReturnInward, Sale, StockPurchase, SupplierDebtPayment
 
 class CustomerOrderItemInline(admin.TabularInline):
     model = CustomerOrderItem
