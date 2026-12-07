@@ -656,24 +656,17 @@ def customer_orders_view(request):
         action = request.POST.get("action")
         try:
             if action == "create_order":
-                customer_id = request.POST.get("customer_id", "").strip()
                 customer_name = request.POST.get("customer_name", "").strip()
                 customer_phone = request.POST.get("customer_phone", "").strip()
-                status = request.POST.get("status", "pending")
+                payment_type = request.POST.get("payment_type", "cash")
                 amount_paid = Decimal(request.POST.get("amount_paid", "0") or "0")
                 note = request.POST.get("note", "").strip()
 
                 customer = (
-                    Customer.objects.filter(id=customer_id).first()
-                    if customer_id
+                    Customer.objects.filter(name__iexact=customer_name).first()
+                    if customer_name
                     else None
                 )
-                if not customer_name and customer:
-                    customer_name = customer.name
-                if not customer and customer_name:
-                    customer = Customer.objects.filter(
-                        name__iexact=customer_name
-                    ).first()
 
                 product_ids = request.POST.getlist("product_id[]")
                 quantities = request.POST.getlist("quantity[]")
@@ -695,27 +688,54 @@ def customer_orders_view(request):
                     order_total += qty * price
 
                 if not error and not customer_name:
-                    error = "Weka au chagua jina la mteja."
+                    error = "Weka jina la mteja."
                 elif not error and not parsed_items:
                     error = "Orodhesha angalau bidhaa moja kwenye order ya mteja."
                 elif not error and amount_paid < 0:
                     error = "Kiasi kilicholipwa hakiwezi kuwa hasi."
 
                 if not error:
-                    if status in ("paid", "completed") and amount_paid < order_total:
+                    insufficient = [
+                        f"{prod.name} (Inahitajika {qty}, Stock {prod.stock_qty})"
+                        for prod, qty, _ in parsed_items
+                        if qty > prod.stock_qty
+                    ]
+                    if insufficient:
+                        error = "Stock haitoshi kwa: " + ", ".join(insufficient)
+
+                if not error:
+                    if payment_type == "cash":
                         amount_paid = order_total
+                        status_code = "completed"
+                    else:
+                        if amount_paid > order_total:
+                            amount_paid = order_total
+                        status_code = "collected"
+
+                    if not customer:
+                        customer, _ = Customer.objects.get_or_create(
+                            name__iexact=customer_name,
+                            defaults={
+                                "name": customer_name,
+                                "phone": customer_phone,
+                            },
+                        )
+                    elif customer_phone and not customer.phone:
+                        customer.phone = customer_phone
+                        customer.save(update_fields=["phone"])
 
                     order = CustomerOrder.objects.create(
                         customer=customer,
                         customer_name=customer_name,
-                        customer_phone=customer_phone
-                        or (customer.phone if customer else ""),
-                        status=status,
+                        customer_phone=customer_phone or customer.phone,
+                        status=status_code,
                         amount_paid=amount_paid,
                         note=note,
+                        stock_deducted=True,
                         recorded_by=request.user,
                     )
 
+                    paid_remaining = amount_paid
                     for prod, qty, price in parsed_items:
                         CustomerOrderItem.objects.create(
                             order=order,
@@ -723,94 +743,56 @@ def customer_orders_view(request):
                             quantity=qty,
                             unit_price=price,
                         )
+                        line_total = qty * price
+                        line_paid = min(line_total, paid_remaining)
+                        paid_remaining -= line_paid
 
-                    if status in ("collected", "completed") and not order.stock_deducted:
-                        insufficient = [
-                            f"{prod.name} (Inahitajika {qty}, Stock {prod.stock_qty})"
-                            for prod, qty, _ in parsed_items
-                            if qty > prod.stock_qty
-                        ]
-                        if insufficient:
-                            error = "Order imehifadhiwa kama 'Bado' kwa sababu stock haitoshi kwa: " + ", ".join(
-                                insufficient
-                            )
-                            order.status = "pending"
-                            order.save(update_fields=["status"])
-                        else:
-                            for prod, qty, price in parsed_items:
-                                Sale.objects.create(
-                                    product=prod,
-                                    customer=customer,
-                                    sale_type="retail",
-                                    quantity=qty,
-                                    total_amount=qty * price,
-                                    amount_paid=qty * price
-                                    if status == "completed"
-                                    else Decimal("0.00"),
-                                    payment_method="cash",
-                                    recorded_by=request.user,
-                                )
-                                Product.objects.filter(pk=prod.pk).update(
-                                    stock_qty=F("stock_qty") - qty
-                                )
-                            order.stock_deducted = True
-                            order.save(update_fields=["stock_deducted"])
+                        Sale.objects.create(
+                            product=prod,
+                            customer=customer,
+                            sale_type="retail",
+                            quantity=qty,
+                            total_amount=line_total,
+                            amount_paid=line_paid,
+                            payment_method="cash" if payment_type == "cash" else "credit",
+                            recorded_by=request.user,
+                        )
+                        Product.objects.filter(pk=prod.pk).update(
+                            stock_qty=F("stock_qty") - qty
+                        )
 
-                    if not error:
-                        success = f"Order ya mteja '{customer_name}' imewekwa (Hali: {order.get_status_display()})."
+                    balance_unpaid = order_total - amount_paid
+                    if payment_type == "credit" and balance_unpaid > Decimal("0.00"):
+                        Customer.objects.filter(pk=customer.pk).update(
+                            balance_due=F("balance_due") + balance_unpaid
+                        )
 
-            elif action == "update_order":
+                    if payment_type == "cash":
+                        success = f"Order ya '{customer_name}' (Cash: {order_total}) imerekodiwa, stock imepungua, na mauzo yameingia."
+                    else:
+                        success = f"Order ya '{customer_name}' (Mkopo — Amelipa {amount_paid}, Baki {balance_unpaid}) imerekodiwa, stock imepungua, na baki limeingia kwenye madeni."
+
+            elif action == "record_credit_payment":
                 order = get_object_or_404(
-                    CustomerOrder.objects.prefetch_related("items__product"),
+                    CustomerOrder.objects.select_related("customer").prefetch_related("items__product"),
                     id=request.POST.get("order_id"),
                 )
-                new_status = request.POST.get("status", order.status)
-                paid_raw = request.POST.get("amount_paid", "").strip()
-                if paid_raw:
-                    new_paid = Decimal(paid_raw)
-                    if new_paid < 0:
-                        error = "Kiasi kilicholipwa hakiwezi kuwa hasi."
-                    else:
-                        order.amount_paid = new_paid
+                extra_paid = Decimal(request.POST.get("extra_paid", "0") or "0")
+                if extra_paid <= 0:
+                    error = "Weka kiasi kilicholipwa kilicho kikubwa kuliko sifuri."
+                else:
+                    current_balance = order.balance_due
+                    actual_paid = min(extra_paid, current_balance)
+                    order.amount_paid += actual_paid
+                    if order.balance_due <= Decimal("0.00"):
+                        order.status = "completed"
+                    order.save(update_fields=["amount_paid", "status"])
 
-                if not error:
-                    if new_status in ("collected", "completed") and not order.stock_deducted:
-                        insufficient = [
-                            f"{item.product.name} (Inahitajika {item.quantity}, Stock {item.product.stock_qty})"
-                            for item in order.items.all()
-                            if item.quantity > item.product.stock_qty
-                        ]
-                        if insufficient:
-                            error = "Stock haitoshi kuweka 'Imeshachukuliwa' kwa: " + ", ".join(
-                                insufficient
-                            )
-                        else:
-                            for item in order.items.all():
-                                Sale.objects.create(
-                                    product=item.product,
-                                    customer=order.customer,
-                                    sale_type="retail",
-                                    quantity=item.quantity,
-                                    total_amount=item.subtotal,
-                                    amount_paid=item.subtotal
-                                    if new_status == "completed"
-                                    else Decimal("0.00"),
-                                    payment_method="cash",
-                                    recorded_by=request.user,
-                                )
-                                Product.objects.filter(pk=item.product_id).update(
-                                    stock_qty=F("stock_qty") - item.quantity
-                                )
-                            order.stock_deducted = True
-                            order.status = new_status
-                            order.save(update_fields=["status", "amount_paid", "stock_deducted"])
-                            success = f"Order #{order.id} imesasishwa kuwa '{order.get_status_display()}' na stock imepunguzwa."
-                    else:
-                        if new_status == "paid" and order.amount_paid < order.total_amount:
-                            order.amount_paid = order.total_amount
-                        order.status = new_status
-                        order.save(update_fields=["status", "amount_paid"])
-                        success = f"Hali ya Order #{order.id} imebadilishwa kuwa '{order.get_status_display()}'."
+                    if order.customer and actual_paid > Decimal("0.00"):
+                        Customer.objects.filter(pk=order.customer.pk).update(
+                            balance_due=F("balance_due") - actual_paid
+                        )
+                    success = f"Malipo ya {actual_paid} kwa order ya '{order.customer_name}' yamerekodiwa."
 
         except (InvalidOperation, ValueError):
             error = "Weka namba sahihi."
