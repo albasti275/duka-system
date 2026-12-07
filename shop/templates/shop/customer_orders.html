@@ -1,0 +1,225 @@
+{% extends "shop/base.html" %}
+{% block title %}Orders za Wateja{% endblock %}
+{% block content %}
+<h2>Orders za Wateja</h2>
+{% if error %}<div class="alert-err">{{ error }}</div>{% endif %}
+{% if success %}<div class="alert-ok">{{ success }}</div>{% endif %}
+
+<div class="card">
+  <h3 style="margin-top:0;">Rekodi Order ya Mteja</h3>
+  <form method="post" id="orderForm">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="create_order" />
+
+    <div class="grid-2">
+      <div>
+        <label>Mteja (Chagua au Andika Jina)</label>
+        <input
+          type="text"
+          name="customer_name"
+          list="customerList"
+          placeholder="Mfano: Juma Hassan"
+          required
+        />
+        <datalist id="customerList">
+          {% for c in customers %}
+            <option value="{{ c.name }}"></option>
+          {% endfor %}
+        </datalist>
+      </div>
+
+      <div>
+        <label>Namba ya Simu (Hiari)</label>
+        <input type="text" name="customer_phone" placeholder="Mfano: 0712345678" />
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div>
+        <label>Hali ya Order</label>
+        <select name="status" id="orderStatus">
+          <option value="pending">Bado</option>
+          <option value="paid">Imeshalipiwa</option>
+          <option value="collected">Imeshachukuliwa</option>
+          <option value="completed">Imeshalipiwa &amp; Imeshachukuliwa</option>
+        </select>
+      </div>
+
+      <div>
+        <label>Kiasi Kilicholipwa</label>
+        <input type="number" step="0.01" name="amount_paid" id="orderAmountPaid" value="0.00" />
+      </div>
+    </div>
+
+    <h4 style="margin-top:16px;margin-bottom:6px;">Bidhaa Anazotaka Mteja</h4>
+    <div id="itemsContainer">
+      <div class="grid-4 order-item-row" style="align-items:end;margin-bottom:10px;">
+        <div>
+          <label>Bidhaa</label>
+          <select name="product_id[]" required>
+            <option value="">-- Chagua Bidhaa --</option>
+            {% for p in products %}
+              <option value="{{ p.id }}">{{ p.name }} (Stock: {{ p.stock_qty }})</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label>Idadi</label>
+          <input type="number" step="0.01" name="quantity[]" class="item-qty" required />
+        </div>
+        <div>
+          <label>Bei ya Unit</label>
+          <input type="number" step="0.01" name="unit_price[]" class="item-price" required />
+        </div>
+        <div>
+          <button type="button" class="menu-btn" style="width:100%;padding:9px;" onclick="removeRow(this)">Ondoa</button>
+        </div>
+      </div>
+    </div>
+
+    <button type="button" class="menu-btn" style="margin-top:6px;background:#0f172a;" onclick="addItemRow()">
+      + Ongeza Bidhaa Nyingine
+    </button>
+
+    <div style="margin-top:14px;font-weight:700;font-size:15px;">
+      Jumla ya Order: <span id="orderTotalDisplay">0.00</span>
+    </div>
+
+    <label>Maelezo ya Ziada (Hiari)</label>
+    <input type="text" name="note" placeholder="Mfano: Atakuja kuchukua jioni" />
+
+    <button type="submit" class="submit-btn">Hifadhi Order</button>
+  </form>
+</div>
+
+<div class="card">
+  <h3 style="margin-top:0;">Orodha ya Orders za Wateja</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Mteja</th>
+          <th>Bidhaa Zilizoorodheshwa</th>
+          <th>Jumla / Aliyolipa</th>
+          <th>Hali</th>
+          <th>Sasisha Hali / Malipo</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for o in orders %}
+        <tr>
+          <td>
+            <strong>{{ o.customer_name }}</strong>
+            {% if o.customer_phone %}<div style="font-size:12px;color:#64748b;">{{ o.customer_phone }}</div>{% endif %}
+            {% if o.note %}<div style="font-size:12px;color:#475569;">{{ o.note }}</div>{% endif %}
+          </td>
+          <td>
+            {% for item in o.items.all %}
+              <div>• {{ item.product.name }} — {{ item.quantity }} × {{ item.unit_price }} = <strong>{{ item.subtotal }}</strong></div>
+            {% empty %}
+              <span style="color:#64748b;">Hakuna bidhaa</span>
+            {% endfor %}
+          </td>
+          <td>
+            <div>Jumla: <strong>{{ o.total_amount }}</strong></div>
+            <div>Amelipa: {{ o.amount_paid }}</div>
+            {% if o.balance_due > 0 %}
+              <div style="color:#b45309;font-size:12px;">Baki: {{ o.balance_due }}</div>
+            {% endif %}
+          </td>
+          <td>
+            {% if o.status == "completed" or o.status == "paid" %}
+              <span class="badge-ok">{{ o.get_status_display }}</span>
+            {% else %}
+              <span class="badge-low">{{ o.get_status_display }}</span>
+            {% endif %}
+          </td>
+          <td style="min-width:210px;">
+            <form method="post" style="display:flex;flex-direction:column;gap:6px;">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="update_order" />
+              <input type="hidden" name="order_id" value="{{ o.id }}" />
+              <select name="status">
+                <option value="pending" {% if o.status == "pending" %}selected{% endif %}>Bado</option>
+                <option value="paid" {% if o.status == "paid" %}selected{% endif %}>Imeshalipiwa</option>
+                <option value="collected" {% if o.status == "collected" %}selected{% endif %}>Imeshachukuliwa</option>
+                <option value="completed" {% if o.status == "completed" %}selected{% endif %}>Imeshalipiwa &amp; Imeshachukuliwa</option>
+              </select>
+              <input type="number" step="0.01" name="amount_paid" value="{{ o.amount_paid }}" placeholder="Kiasi kilicholipwa" />
+              <button type="submit" class="submit-btn" style="margin-top:0;padding:7px 10px;font-size:13px;">Sasisha</button>
+            </form>
+          </td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="5" style="color:#64748b;">Hakuna orders za wateja zilizorekodiwa bado.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+  const productOptionsHtml = `
+    <option value="">-- Chagua Bidhaa --</option>
+    {% for p in products %}
+      <option value="{{ p.id }}">{{ p.name }} (Stock: {{ p.stock_qty }})</option>
+    {% endfor %}
+  `;
+
+  function recalcOrderTotal() {
+    let total = 0;
+    document.querySelectorAll(".order-item-row").forEach((row) => {
+      const qty = parseFloat(row.querySelector(".item-qty")?.value) || 0;
+      const price = parseFloat(row.querySelector(".item-price")?.value) || 0;
+      total += qty * price;
+    });
+    const display = document.getElementById("orderTotalDisplay");
+    if (display) display.textContent = total.toFixed(2);
+  }
+
+  function addItemRow() {
+    const container = document.getElementById("itemsContainer");
+    const div = document.createElement("div");
+    div.className = "grid-4 order-item-row";
+    div.style.alignItems = "end";
+    div.style.marginBottom = "10px";
+    div.innerHTML = `
+      <div>
+        <label>Bidhaa</label>
+        <select name="product_id[]" required>${productOptionsHtml}</select>
+      </div>
+      <div>
+        <label>Idadi</label>
+        <input type="number" step="0.01" name="quantity[]" class="item-qty" required />
+      </div>
+      <div>
+        <label>Bei ya Unit</label>
+        <input type="number" step="0.01" name="unit_price[]" class="item-price" required />
+      </div>
+      <div>
+        <button type="button" class="menu-btn" style="width:100%;padding:9px;" onclick="removeRow(this)">Ondoa</button>
+      </div>
+    `;
+    container.appendChild(div);
+    bindRowEvents(div);
+  }
+
+  function removeRow(btn) {
+    const container = document.getElementById("itemsContainer");
+    if (container.querySelectorAll(".order-item-row").length > 1) {
+      btn.closest(".order-item-row").remove();
+      recalcOrderTotal();
+    }
+  }
+
+  function bindRowEvents(scope) {
+    scope.querySelectorAll(".item-qty, .item-price").forEach((inp) => {
+      inp.addEventListener("input", recalcOrderTotal);
+    });
+  }
+
+  bindRowEvents(document);
+</script>
+{% endblock %}

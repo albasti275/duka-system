@@ -10,4 +10,5 @@ urlpatterns = [
     path("madeni/", views.customer_debts_view, name="customer_debts"),
     path("return-inward/", views.record_return_inward_view, name="return_inward"),
     path("matumizi/", views.expenses_view, name="expenses"),
+    path("orders/", views.customer_orders_view, name="customer_orders"),
 ]
