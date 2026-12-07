@@ -1,6 +1,24 @@
 from django.contrib import admin
-from .models import Customer, DebtPayment, Expense, Product, Profile, ReturnInward, Sale
+from .models import Customer, CustomerOrder, CustomerOrderItem, DebtPayment, Expense, Product, Profile, ReturnInward, Sale, StockPurchase, SupplierDebtPayment,
 
+class CustomerOrderItemInline(admin.TabularInline):
+    model = CustomerOrderItem
+    extra = 0
+
+@admin.register(CustomerOrder)
+class CustomerOrderAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "customer_name",
+        "customer_phone",
+        "status",
+        "amount_paid",
+        "stock_deducted",
+        "created_at",
+    )
+    list_filter = ("status", "stock_deducted", "created_at")
+    search_fields = ("customer_name", "customer_phone", "note")
+    inlines = [CustomerOrderItemInline]
 
 @admin.register(Profile)
 class ProfileAdmin(admin.ModelAdmin):
