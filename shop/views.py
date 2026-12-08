@@ -2,6 +2,7 @@ from decimal import Decimal, InvalidOperation
 import json
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import F, Sum
 from django.shortcuts import get_object_or_404, redirect, render
@@ -16,9 +17,28 @@ from .models import (
     Profile,
     ReturnInward,
     Sale,
+    Shop,
     StockPurchase,
     SupplierDebtPayment,
 )
+
+
+def get_user_shop(user):
+    if not user or not user.is_authenticated:
+        return None
+    profile = getattr(user, "profile", None)
+    if not profile or not profile.shop:
+        return None
+    if not profile.shop.is_active and not user.is_superuser:
+        return None
+    return profile.shop
+
+
+def require_user_shop(request):
+    shop = get_user_shop(request.user)
+    if not shop:
+        raise PermissionDenied("Akaunti yako haijaunganishwa na duka lolote lililo hai.")
+    return shop
 
 
 def is_owner(user):
@@ -50,47 +70,58 @@ def logout_view(request):
 
 @login_required
 def dashboard_view(request):
+    shop = require_user_shop(request)
+
     wholesale_paid = (
-        Sale.objects.filter(sale_type="wholesale").aggregate(total=Sum("amount_paid"))[
-            "total"
-        ]
+        Sale.objects.filter(shop=shop, sale_type="wholesale").aggregate(
+            total=Sum("amount_paid")
+        )["total"]
         or Decimal("0.00")
     )
     retail_paid = (
-        Sale.objects.filter(sale_type="retail").aggregate(total=Sum("amount_paid"))[
-            "total"
-        ]
+        Sale.objects.filter(shop=shop, sale_type="retail").aggregate(
+            total=Sum("amount_paid")
+        )["total"]
         or Decimal("0.00")
     )
     total_debt_payments = (
-        DebtPayment.objects.aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+        DebtPayment.objects.filter(shop=shop).aggregate(total=Sum("amount"))["total"]
+        or Decimal("0.00")
     )
     total_money_in = wholesale_paid + retail_paid + total_debt_payments
 
     total_expenses = (
-        Expense.objects.aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+        Expense.objects.filter(shop=shop).aggregate(total=Sum("amount"))["total"]
+        or Decimal("0.00")
     )
     net_after_expenses = total_money_in - total_expenses
 
     total_money_out_credit = (
-        Customer.objects.aggregate(total=Sum("balance_due"))["total"] or Decimal("0.00")
+        Customer.objects.filter(shop=shop).aggregate(total=Sum("balance_due"))["total"]
+        or Decimal("0.00")
     )
     total_supplier_debt = (
-        StockPurchase.objects.aggregate(total=Sum("amount_due"))["total"]
+        StockPurchase.objects.filter(shop=shop).aggregate(total=Sum("amount_due"))[
+            "total"
+        ]
         or Decimal("0.00")
     )
 
     total_return_inwards = (
-        ReturnInward.objects.aggregate(total=Sum("refund_or_credit_amount"))["total"]
+        ReturnInward.objects.filter(shop=shop).aggregate(
+            total=Sum("refund_or_credit_amount")
+        )["total"]
         or Decimal("0.00")
     )
 
-    low_stock_products = Product.objects.filter(stock_qty__lte=F("min_stock")).order_by(
-        "name"
+    low_stock_products = Product.objects.filter(
+        shop=shop, stock_qty__lte=F("min_stock")
+    ).order_by("name")
+    recent_sales = (
+        Sale.objects.filter(shop=shop)
+        .select_related("product", "customer", "recorded_by")
+        .order_by("-created_at")[:10]
     )
-    recent_sales = Sale.objects.select_related(
-        "product", "customer", "recorded_by"
-    ).order_by("-created_at")[:10]
 
     owner_access = is_owner(request.user)
     wholesale_sales_value = Decimal("0.00")
@@ -101,20 +132,20 @@ def dashboard_view(request):
 
     if owner_access:
         wholesale_sales_value = (
-            Sale.objects.filter(sale_type="wholesale").aggregate(
+            Sale.objects.filter(shop=shop, sale_type="wholesale").aggregate(
                 total=Sum("total_amount")
             )["total"]
             or Decimal("0.00")
         )
         retail_sales_value = (
-            Sale.objects.filter(sale_type="retail").aggregate(
+            Sale.objects.filter(shop=shop, sale_type="retail").aggregate(
                 total=Sum("total_amount")
             )["total"]
             or Decimal("0.00")
         )
         total_sales_value = wholesale_sales_value + retail_sales_value
 
-        sales_items = Sale.objects.select_related("product").all()
+        sales_items = Sale.objects.filter(shop=shop).select_related("product")
         gross_margin = Decimal("0.00")
         for s in sales_items:
             unit_cost = s.product.buying_price
@@ -132,7 +163,8 @@ def dashboard_view(request):
         total_profit = gross_margin - total_return_inwards - total_expenses
 
         raw_trends = list(
-            Sale.objects.values("product__id", "product__name")
+            Sale.objects.filter(shop=shop)
+            .values("product__id", "product__name")
             .annotate(
                 total_qty=Sum("quantity"),
                 total_revenue=Sum("total_amount"),
@@ -156,6 +188,7 @@ def dashboard_view(request):
             )
 
     context = {
+        "shop": shop,
         "wholesale_paid": wholesale_paid,
         "retail_paid": retail_paid,
         "total_debt_payments": total_debt_payments,
@@ -180,10 +213,14 @@ def dashboard_view(request):
 @login_required
 @transaction.atomic
 def products_view(request):
+    shop = require_user_shop(request)
     products = (
-        Product.objects.annotate(
+        Product.objects.filter(shop=shop)
+        .annotate(
             total_purchased_qty=Sum("purchases__quantity"),
-            total_purchase_cost=Sum(F("purchases__quantity") * F("purchases__buying_price")),
+            total_purchase_cost=Sum(
+                F("purchases__quantity") * F("purchases__buying_price")
+            ),
         )
         .order_by("name")
     )
@@ -213,10 +250,13 @@ def products_view(request):
                         or min_stock < 0
                     ):
                         error = "Tafadhali jaza taarifa za bidhaa kwa usahihi."
+                    elif Product.objects.filter(shop=shop, name__iexact=name).exists():
+                        error = f"Bidhaa '{name}' tayari ipo kwenye duka hili."
                     elif payment_method == "credit" and not supplier_name:
                         error = "Weka jina la supplier kwa manunuzi ya mkopo."
                     else:
                         product = Product.objects.create(
+                            shop=shop,
                             name=name,
                             buying_price=buying_price,
                             wholesale_price=Decimal("0.00"),
@@ -235,6 +275,7 @@ def products_view(request):
                                     else Decimal("0.00")
                                 )
                             StockPurchase.objects.create(
+                                shop=shop,
                                 product=product,
                                 supplier_name=supplier_name or "Supplier Mkuu",
                                 quantity=stock_qty,
@@ -246,7 +287,9 @@ def products_view(request):
                         success = f"Bidhaa '{name}' imeongezwa."
 
                 elif action == "restock":
-                    product = get_object_or_404(Product, id=request.POST.get("product_id"))
+                    product = get_object_or_404(
+                        Product, id=request.POST.get("product_id"), shop=shop
+                    )
                     add_qty = Decimal(request.POST.get("add_qty", "0"))
                     buying_price_raw = request.POST.get("buying_price", "").strip()
                     buying_price = (
@@ -274,6 +317,7 @@ def products_view(request):
                             )
 
                         StockPurchase.objects.create(
+                            shop=shop,
                             product=product,
                             supplier_name=supplier_name or "Supplier Mkuu",
                             quantity=add_qty,
@@ -282,7 +326,7 @@ def products_view(request):
                             amount_paid=paid_val,
                             recorded_by=request.user,
                         )
-                        Product.objects.filter(pk=product.pk).update(
+                        Product.objects.filter(pk=product.pk, shop=shop).update(
                             stock_qty=F("stock_qty") + add_qty,
                             buying_price=buying_price,
                         )
@@ -292,7 +336,9 @@ def products_view(request):
 
     product_rows = []
     for p in products:
-        purchased_qty = p.total_purchased_qty if p.total_purchased_qty is not None else p.stock_qty
+        purchased_qty = (
+            p.total_purchased_qty if p.total_purchased_qty is not None else p.stock_qty
+        )
         total_buying_amount = (
             p.total_purchase_cost
             if p.total_purchase_cost is not None
@@ -314,6 +360,7 @@ def products_view(request):
         request,
         "shop/products.html",
         {
+            "shop": shop,
             "products": products,
             "product_rows": product_rows,
             "error": error,
@@ -322,16 +369,20 @@ def products_view(request):
         },
     )
 
+
 @login_required
 @transaction.atomic
 def record_sale_view(request):
-    products = Product.objects.order_by("name")
-    customers = Customer.objects.order_by("name")
+    shop = require_user_shop(request)
+    products = Product.objects.filter(shop=shop).order_by("name")
+    customers = Customer.objects.filter(shop=shop).order_by("name")
     error = None
 
     if request.method == "POST":
         try:
-            product = get_object_or_404(Product, id=request.POST.get("product_id"))
+            product = get_object_or_404(
+                Product, id=request.POST.get("product_id"), shop=shop
+            )
             sale_type = request.POST.get("sale_type", "retail")
             quantity = Decimal(request.POST.get("quantity", "0"))
             unit_price = Decimal(request.POST.get("unit_price", "0"))
@@ -356,11 +407,11 @@ def record_sale_view(request):
                     error = "Andika jina la mteja kwa mauzo ya mkopo au yenye baki."
                 else:
                     customer = Customer.objects.filter(
-                        name__iexact=customer_name
+                        shop=shop, name__iexact=customer_name
                     ).first()
                     if not customer:
                         customer = Customer.objects.create(
-                            name=customer_name, phone=customer_phone
+                            shop=shop, name=customer_name, phone=customer_phone
                         )
                     elif customer_phone and not customer.phone:
                         customer.phone = customer_phone
@@ -375,6 +426,7 @@ def record_sale_view(request):
                     error = "Kiasi kilicholipwa hakiko sahihi."
                 else:
                     Sale.objects.create(
+                        shop=shop,
                         product=product,
                         customer=customer,
                         sale_type=sale_type,
@@ -385,12 +437,12 @@ def record_sale_view(request):
                         recorded_by=request.user,
                     )
 
-                    Product.objects.filter(pk=product.pk).update(
+                    Product.objects.filter(pk=product.pk, shop=shop).update(
                         stock_qty=F("stock_qty") - quantity
                     )
 
                     if unpaid > 0 and customer:
-                        Customer.objects.filter(pk=customer.pk).update(
+                        Customer.objects.filter(pk=customer.pk, shop=shop).update(
                             balance_due=F("balance_due") + unpaid
                         )
 
@@ -401,16 +453,25 @@ def record_sale_view(request):
     return render(
         request,
         "shop/record_sale.html",
-        {"products": products, "customers": customers, "error": error},
+        {
+            "shop": shop,
+            "products": products,
+            "customers": customers,
+            "error": error,
+        },
     )
 
 
 @login_required
 @transaction.atomic
 def customer_debts_view(request):
-    customers = Customer.objects.prefetch_related("payments").order_by("name")
+    shop = require_user_shop(request)
+    customers = Customer.objects.filter(shop=shop).prefetch_related("payments").order_by(
+        "name"
+    )
     supplier_purchases = (
-        StockPurchase.objects.select_related("product", "recorded_by")
+        StockPurchase.objects.filter(shop=shop)
+        .select_related("product", "recorded_by")
         .prefetch_related("debt_payments")
         .order_by("-created_at")
     )
@@ -430,13 +491,15 @@ def customer_debts_view(request):
                 phone = request.POST.get("phone", "").strip()
                 if not name:
                     error = "Weka jina la mteja."
+                elif Customer.objects.filter(shop=shop, name__iexact=name).exists():
+                    error = f"Mteja '{name}' tayari yupo kwenye duka hili."
                 else:
-                    Customer.objects.create(name=name, phone=phone)
+                    Customer.objects.create(shop=shop, name=name, phone=phone)
                     success = f"Mteja '{name}' ameongezwa."
 
             elif action == "record_payment":
                 customer = get_object_or_404(
-                    Customer, id=request.POST.get("customer_id")
+                    Customer, id=request.POST.get("customer_id"), shop=shop
                 )
                 amount = Decimal(request.POST.get("amount", "0"))
                 payment_method = request.POST.get("payment_method", "cash")
@@ -446,6 +509,7 @@ def customer_debts_view(request):
                     error = "Kiasi cha malipo lazima kiwe kikubwa kuliko sifuri."
                 else:
                     DebtPayment.objects.create(
+                        shop=shop,
                         customer=customer,
                         amount=amount,
                         payment_method=payment_method,
@@ -459,7 +523,7 @@ def customer_debts_view(request):
 
             elif action == "pay_supplier_debt":
                 purchase = get_object_or_404(
-                    StockPurchase, id=request.POST.get("purchase_id")
+                    StockPurchase, id=request.POST.get("purchase_id"), shop=shop
                 )
                 amount = Decimal(request.POST.get("amount", "0"))
                 payment_method = request.POST.get("payment_method", "cash")
@@ -473,6 +537,7 @@ def customer_debts_view(request):
                 else:
                     actual_paid = min(amount, purchase.amount_due)
                     SupplierDebtPayment.objects.create(
+                        shop=shop,
                         purchase=purchase,
                         amount=actual_paid,
                         payment_method=payment_method,
@@ -495,6 +560,7 @@ def customer_debts_view(request):
         request,
         "shop/debts.html",
         {
+            "shop": shop,
             "customers": customers,
             "supplier_purchases": supplier_purchases,
             "supplier_debts": supplier_debts,
@@ -509,14 +575,17 @@ def customer_debts_view(request):
 @login_required
 @transaction.atomic
 def record_return_inward_view(request):
-    products = Product.objects.order_by("name")
-    returns = ReturnInward.objects.select_related(
-        "product", "customer", "recorded_by"
-    ).order_by("-created_at")[:15]
+    shop = require_user_shop(request)
+    products = Product.objects.filter(shop=shop).order_by("name")
+    returns = (
+        ReturnInward.objects.filter(shop=shop)
+        .select_related("product", "customer", "recorded_by")
+        .order_by("-created_at")[:15]
+    )
     error = None
 
     sales_with_customers = (
-        Sale.objects.filter(customer__isnull=False)
+        Sale.objects.filter(shop=shop, customer__isnull=False)
         .select_related("customer")
         .order_by("customer__name")
     )
@@ -537,10 +606,14 @@ def record_return_inward_view(request):
 
     if request.method == "POST":
         try:
-            product = get_object_or_404(Product, id=request.POST.get("product_id"))
+            product = get_object_or_404(
+                Product, id=request.POST.get("product_id"), shop=shop
+            )
             customer_id = request.POST.get("customer_id", "").strip()
             customer = (
-                Customer.objects.filter(id=customer_id).first() if customer_id else None
+                Customer.objects.filter(id=customer_id, shop=shop).first()
+                if customer_id
+                else None
             )
             quantity = Decimal(request.POST.get("quantity", "0"))
             amount = Decimal(request.POST.get("refund_or_credit_amount", "0"))
@@ -548,7 +621,7 @@ def record_return_inward_view(request):
             reason = request.POST.get("reason", "").strip()
 
             bought_product = (
-                Sale.objects.filter(product=product, customer=customer).exists()
+                Sale.objects.filter(shop=shop, product=product, customer=customer).exists()
                 if customer
                 else False
             )
@@ -561,6 +634,7 @@ def record_return_inward_view(request):
                 error = "Weka idadi na kiasi sahihi cha bidhaa iliyorudishwa."
             else:
                 ReturnInward.objects.create(
+                    shop=shop,
                     product=product,
                     customer=customer,
                     quantity=quantity,
@@ -571,7 +645,7 @@ def record_return_inward_view(request):
                 )
 
                 if restock:
-                    Product.objects.filter(pk=product.pk).update(
+                    Product.objects.filter(pk=product.pk, shop=shop).update(
                         stock_qty=F("stock_qty") + quantity
                     )
 
@@ -588,6 +662,7 @@ def record_return_inward_view(request):
         request,
         "shop/return_inward.html",
         {
+            "shop": shop,
             "products": products,
             "customers_by_product_json": json.dumps(customers_map),
             "returns": returns,
@@ -595,13 +670,18 @@ def record_return_inward_view(request):
         },
     )
 
-
 @login_required
 @transaction.atomic
 def expenses_view(request):
-    expenses = Expense.objects.select_related("recorded_by").order_by("-created_at")
+    shop = require_user_shop(request)
+    expenses = (
+        Expense.objects.filter(shop=shop)
+        .select_related("recorded_by")
+        .order_by("-created_at")
+    )
     total_expenses = (
-        Expense.objects.aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+        Expense.objects.filter(shop=shop).aggregate(total=Sum("amount"))["total"]
+        or Decimal("0.00")
     )
     error = None
     success = None
@@ -617,6 +697,7 @@ def expenses_view(request):
                 error = "Weka maelezo ya matumizi na kiasi kikubwa kuliko sifuri."
             else:
                 Expense.objects.create(
+                    shop=shop,
                     title=title,
                     amount=amount,
                     payment_method=payment_method,
@@ -632,6 +713,7 @@ def expenses_view(request):
         request,
         "shop/expenses.html",
         {
+            "shop": shop,
             "expenses": expenses,
             "total_expenses": total_expenses,
             "error": error,
@@ -639,13 +721,16 @@ def expenses_view(request):
         },
     )
 
+
 @login_required
 @transaction.atomic
 def customer_orders_view(request):
-    products = Product.objects.order_by("name")
-    customers = Customer.objects.order_by("name")
+    shop = require_user_shop(request)
+    products = Product.objects.filter(shop=shop).order_by("name")
+    customers = Customer.objects.filter(shop=shop).order_by("name")
     orders = (
-        CustomerOrder.objects.select_related("customer", "recorded_by")
+        CustomerOrder.objects.filter(shop=shop)
+        .select_related("customer", "recorded_by")
         .prefetch_related("items__product")
         .all()
     )
@@ -663,7 +748,7 @@ def customer_orders_view(request):
                 note = request.POST.get("note", "").strip()
 
                 customer = (
-                    Customer.objects.filter(name__iexact=customer_name).first()
+                    Customer.objects.filter(shop=shop, name__iexact=customer_name).first()
                     if customer_name
                     else None
                 )
@@ -678,7 +763,7 @@ def customer_orders_view(request):
                 for pid, qty_str, price_str in zip(product_ids, quantities, unit_prices):
                     if not pid and not qty_str.strip() and not price_str.strip():
                         continue
-                    prod = get_object_or_404(Product, id=pid)
+                    prod = get_object_or_404(Product, id=pid, shop=shop)
                     qty = Decimal(qty_str or "0")
                     price = Decimal(price_str or "0")
                     if qty <= 0 or price <= 0:
@@ -714,8 +799,10 @@ def customer_orders_view(request):
 
                     if not customer:
                         customer, _ = Customer.objects.get_or_create(
+                            shop=shop,
                             name__iexact=customer_name,
                             defaults={
+                                "shop": shop,
                                 "name": customer_name,
                                 "phone": customer_phone,
                             },
@@ -725,6 +812,7 @@ def customer_orders_view(request):
                         customer.save(update_fields=["phone"])
 
                     order = CustomerOrder.objects.create(
+                        shop=shop,
                         customer=customer,
                         customer_name=customer_name,
                         customer_phone=customer_phone or customer.phone,
@@ -748,6 +836,7 @@ def customer_orders_view(request):
                         paid_remaining -= line_paid
 
                         Sale.objects.create(
+                            shop=shop,
                             product=prod,
                             customer=customer,
                             sale_type="retail",
@@ -757,13 +846,13 @@ def customer_orders_view(request):
                             payment_method="cash" if payment_type == "cash" else "credit",
                             recorded_by=request.user,
                         )
-                        Product.objects.filter(pk=prod.pk).update(
+                        Product.objects.filter(pk=prod.pk, shop=shop).update(
                             stock_qty=F("stock_qty") - qty
                         )
 
                     balance_unpaid = order_total - amount_paid
                     if payment_type == "credit" and balance_unpaid > Decimal("0.00"):
-                        Customer.objects.filter(pk=customer.pk).update(
+                        Customer.objects.filter(pk=customer.pk, shop=shop).update(
                             balance_due=F("balance_due") + balance_unpaid
                         )
 
@@ -774,7 +863,9 @@ def customer_orders_view(request):
 
             elif action == "record_credit_payment":
                 order = get_object_or_404(
-                    CustomerOrder.objects.select_related("customer").prefetch_related("items__product"),
+                    CustomerOrder.objects.filter(shop=shop)
+                    .select_related("customer")
+                    .prefetch_related("items__product"),
                     id=request.POST.get("order_id"),
                 )
                 extra_paid = Decimal(request.POST.get("extra_paid", "0") or "0")
@@ -789,7 +880,7 @@ def customer_orders_view(request):
                     order.save(update_fields=["amount_paid", "status"])
 
                     if order.customer and actual_paid > Decimal("0.00"):
-                        Customer.objects.filter(pk=order.customer.pk).update(
+                        Customer.objects.filter(pk=order.customer.pk, shop=shop).update(
                             balance_due=F("balance_due") - actual_paid
                         )
                     success = f"Malipo ya {actual_paid} kwa order ya '{order.customer_name}' yamerekodiwa."
@@ -801,6 +892,7 @@ def customer_orders_view(request):
         request,
         "shop/customer_orders.html",
         {
+            "shop": shop,
             "products": products,
             "customers": customers,
             "orders": orders,

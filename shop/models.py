@@ -6,16 +6,41 @@ from django.db.models.signals import post_save
 from django.dispatch import receiver
 
 
-class Profile(models.Model):
-    ROLE_CHOICES = [
-        ("owner", "Owner"),
-        ("cashier", "Cashier"),
-    ]
-    user = models.OneToOneField(User, on_delete=models.CASCADE)
-    role = models.CharField(max_length=20, choices=ROLE_CHOICES, default="cashier")
+class Shop(models.Model):
+    name = models.CharField(max_length=150)
+    phone = models.CharField(max_length=30, blank=True)
+    location = models.CharField(max_length=150, blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
 
     def __str__(self):
-        return f"{self.user.username} ({self.role})"
+        return self.name
+
+
+class Profile(models.Model):
+    ROLE_OWNER = "owner"
+    ROLE_CASHIER = "cashier"
+    ROLE_CHOICES = [
+        (ROLE_OWNER, "Shop Owner"),
+        (ROLE_CASHIER, "Cashier"),
+    ]
+
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="profile")
+    shop = models.ForeignKey(
+        Shop,
+        on_delete=models.CASCADE,
+        related_name="profiles",
+        null=True,
+        blank=True,
+    )
+    role = models.CharField(max_length=20, choices=ROLE_CHOICES, default=ROLE_CASHIER)
+
+    def __str__(self):
+        shop_name = self.shop.name if self.shop else "No Shop"
+        return f"{self.user.username} - {shop_name} ({self.get_role_display()})"
 
 
 @receiver(post_save, sender=User)
@@ -27,6 +52,13 @@ def create_or_save_user_profile(sender, instance, created, **kwargs):
 
 
 class Product(models.Model):
+    shop = models.ForeignKey(
+        Shop,
+        on_delete=models.CASCADE,
+        related_name="%(class)ss",
+        null=True,
+        blank=True,
+    )
     name = models.CharField(max_length=120)
     buying_price = models.DecimalField(
         max_digits=12, decimal_places=2, default=Decimal("0.00")
@@ -35,6 +67,14 @@ class Product(models.Model):
     retail_price = models.DecimalField(max_digits=12, decimal_places=2)
     stock_qty = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     min_stock = models.DecimalField(max_digits=12, decimal_places=2, default=5)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["shop", "name"],
+                name="unique_product_name_per_shop",
+            )
+        ]
 
     @property
     def is_low_stock(self):
@@ -50,6 +90,13 @@ class StockPurchase(models.Model):
         ("mobile_money", "Mobile Money"),
         ("credit", "Mkopo"),
     ]
+    shop = models.ForeignKey(
+        Shop,
+        on_delete=models.CASCADE,
+        related_name="%(class)ss",
+        null=True,
+        blank=True,
+    )
     product = models.ForeignKey(
         Product, on_delete=models.CASCADE, related_name="purchases"
     )
@@ -104,6 +151,13 @@ class SupplierDebtPayment(models.Model):
         ("cash", "Cash"),
         ("mobile_money", "Mobile Money"),
     ]
+    shop = models.ForeignKey(
+        Shop,
+        on_delete=models.CASCADE,
+        related_name="%(class)ss",
+        null=True,
+        blank=True,
+    )
     purchase = models.ForeignKey(
         StockPurchase, on_delete=models.CASCADE, related_name="debt_payments"
     )
@@ -121,9 +175,24 @@ class SupplierDebtPayment(models.Model):
 
 
 class Customer(models.Model):
+    shop = models.ForeignKey(
+        Shop,
+        on_delete=models.CASCADE,
+        related_name="%(class)ss",
+        null=True,
+        blank=True,
+    )
     name = models.CharField(max_length=120)
     phone = models.CharField(max_length=30, blank=True)
     balance_due = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["shop", "name"],
+                name="unique_customer_name_per_shop",
+            )
+        ]
 
     def __str__(self):
         return self.name
@@ -139,6 +208,13 @@ class Sale(models.Model):
         ("mobile_money", "Mobile Money"),
         ("credit", "Mkopo"),
     ]
+    shop = models.ForeignKey(
+        Shop,
+        on_delete=models.CASCADE,
+        related_name="%(class)ss",
+        null=True,
+        blank=True,
+    )
     product = models.ForeignKey(Product, on_delete=models.PROTECT)
     customer = models.ForeignKey(
         Customer, on_delete=models.SET_NULL, null=True, blank=True
@@ -169,6 +245,13 @@ class DebtPayment(models.Model):
         ("cash", "Cash"),
         ("mobile_money", "Mobile Money"),
     ]
+    shop = models.ForeignKey(
+        Shop,
+        on_delete=models.CASCADE,
+        related_name="%(class)ss",
+        null=True,
+        blank=True,
+    )
     customer = models.ForeignKey(
         Customer, on_delete=models.CASCADE, related_name="payments"
     )
@@ -185,6 +268,13 @@ class DebtPayment(models.Model):
 
 
 class ReturnInward(models.Model):
+    shop = models.ForeignKey(
+        Shop,
+        on_delete=models.CASCADE,
+        related_name="%(class)ss",
+        null=True,
+        blank=True,
+    )
     product = models.ForeignKey(Product, on_delete=models.PROTECT)
     customer = models.ForeignKey(
         Customer, on_delete=models.SET_NULL, null=True, blank=True
@@ -205,6 +295,13 @@ class Expense(models.Model):
         ("cash", "Cash"),
         ("mobile_money", "Mobile Money"),
     ]
+    shop = models.ForeignKey(
+        Shop,
+        on_delete=models.CASCADE,
+        related_name="%(class)ss",
+        null=True,
+        blank=True,
+    )
     title = models.CharField(max_length=150)
     amount = models.DecimalField(max_digits=12, decimal_places=2)
     payment_method = models.CharField(
@@ -217,6 +314,7 @@ class Expense(models.Model):
     def __str__(self):
         return f"{self.title} - {self.amount}"
 
+
 class CustomerOrder(models.Model):
     STATUS_CHOICES = [
         ("pending", "Bado"),
@@ -225,6 +323,13 @@ class CustomerOrder(models.Model):
         ("completed", "Imeshalipiwa & Imeshachukuliwa"),
     ]
 
+    shop = models.ForeignKey(
+        Shop,
+        on_delete=models.CASCADE,
+        related_name="%(class)ss",
+        null=True,
+        blank=True,
+    )
     customer = models.ForeignKey(
         Customer,
         on_delete=models.SET_NULL,
