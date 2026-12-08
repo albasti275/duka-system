@@ -1,9 +1,15 @@
 from django.contrib import admin
-from .models import Customer, CustomerOrder, CustomerOrderItem, DebtPayment, Expense, Product, Profile, ReturnInward, Sale, StockPurchase, SupplierDebtPayment
+from .models import Customer, CustomerOrder, CustomerOrderItem, DebtPayment, Expense, Product, Profile, ReturnInward, Sale, StockPurchase, SupplierDebtPayment, Shop
 
 class CustomerOrderItemInline(admin.TabularInline):
     model = CustomerOrderItem
     extra = 0
+
+@admin.register(Shop)
+class ShopAdmin(admin.ModelAdmin):
+    list_display = ("id", "name", "phone", "location", "is_active", "created_at")
+    list_filter = ("is_active",)
+    search_fields = ("name", "phone", "location")
 
 @admin.register(CustomerOrder)
 class CustomerOrderAdmin(admin.ModelAdmin):
